@@ -17,10 +17,6 @@ function instructionText(): string
     return 'Tugas besar: rancang ERD dengan minimal 8 entitas dan kumpulkan laporan PDF.';
 }
 
-beforeEach(function () {
-    Storage::fake('local');
-});
-
 test('guests cannot add documents', function () {
     $project = Project::factory()->create();
 
@@ -31,7 +27,8 @@ test('guests cannot add documents', function () {
 });
 
 test('pasted text is stored privately and queued for processing', function () {
-    Queue::fake();
+    Storage::fake('local');
+    Queue::fake([ProcessDocumentJob::class]);
     $project = Project::factory()->create();
 
     $this->actingAs($project->user)
@@ -41,17 +38,18 @@ test('pasted text is stored privately and queued for processing', function () {
 
     $document = Document::query()->firstOrFail();
 
-    expect($document->type)->toBe(DocumentType::Text)
-        ->and($document->status)->toBe(DocumentStatus::Pending)
-        ->and($document->title)->toBe('Teks instruksi')
-        ->and($document->sha256)->toBe(hash('sha256', instructionText()))
-        ->and($document->storage_path)->toStartWith("documents/{$project->id}/");
+    expect($document->type)->toBe(DocumentType::Text);
+    expect($document->status)->toBe(DocumentStatus::Pending);
+    expect($document->title)->toBe('Teks instruksi');
+    expect($document->sha256)->toBe(hash('sha256', instructionText()));
+    expect($document->storage_path)->toStartWith("documents/{$project->id}/");
 
     Storage::disk('local')->assertExists($document->storage_path);
-    Queue::assertPushed(ProcessDocumentJob::class, fn (ProcessDocumentJob $job) => $job->documentId === $document->id);
+    Queue::assertPushed(ProcessDocumentJob::class, fn (ProcessDocumentJob $job): bool => $job->documentId === $document->id);
 });
 
 test('pasted text is processed into chunks', function () {
+    Storage::fake('local');
     $project = Project::factory()->create();
 
     $this->actingAs($project->user)
@@ -59,12 +57,13 @@ test('pasted text is processed into chunks', function () {
 
     $document = Document::query()->firstOrFail();
 
-    expect($document->status)->toBe(DocumentStatus::Completed)
-        ->and($document->chunks()->count())->toBe(1)
-        ->and($document->chunks()->firstOrFail()->content)->toBe(instructionText());
+    expect($document->status)->toBe(DocumentStatus::Completed);
+    expect($document->chunks()->count())->toBe(1);
+    expect($document->chunks()->firstOrFail()->content)->toBe(instructionText());
 });
 
 test('an uploaded pdf is processed into chunks with page numbers', function () {
+    Storage::fake('local');
     $project = Project::factory()->create();
     $file = UploadedFile::fake()->createWithContent(
         'instruksi.pdf',
@@ -77,13 +76,13 @@ test('an uploaded pdf is processed into chunks with page numbers', function () {
 
     $document = Document::query()->firstOrFail();
 
-    expect($document->type)->toBe(DocumentType::Pdf)
-        ->and($document->status)->toBe(DocumentStatus::Completed)
-        ->and($document->title)->toBe('instruksi')
-        ->and($document->page_count)->toBe(2)
-        ->and($document->storage_path)->toEndWith('.pdf')
-        ->and($document->storage_path)->not->toContain('instruksi')
-        ->and($document->chunks()->orderBy('chunk_index')->pluck('page')->all())->toBe([1, 2]);
+    expect($document->type)->toBe(DocumentType::Pdf);
+    expect($document->status)->toBe(DocumentStatus::Completed);
+    expect($document->title)->toBe('instruksi');
+    expect($document->page_count)->toBe(2);
+    expect($document->storage_path)->toEndWith('.pdf');
+    expect($document->storage_path)->not->toContain('instruksi');
+    expect($document->chunks()->orderBy('chunk_index')->pluck('page')->all())->toBe([1, 2]);
 });
 
 test('input that is missing or out of bounds is rejected', function (array $payload, string $field) {
@@ -112,6 +111,7 @@ test('an empty submission explains what to provide', function () {
 });
 
 test('text and a file cannot be submitted together', function () {
+    Storage::fake('local');
     $project = Project::factory()->create();
     $file = UploadedFile::fake()->createWithContent('instruksi.pdf', fakePdf(['Halo dunia.']));
 
@@ -123,17 +123,27 @@ test('text and a file cannot be submitted together', function () {
 });
 
 test('a file that is not a real pdf is rejected even if it is named pdf', function () {
+    Storage::fake('local');
     $project = Project::factory()->create();
-    $file = UploadedFile::fake()->createWithContent('palsu.pdf', 'ini bukan pdf');
 
-    $this->actingAs($project->user)
-        ->post(route('projects.documents.store', $project), ['file' => $file])
-        ->assertSessionHasErrors(['file' => 'Berkas harus berupa PDF.']);
+    // UploadedFile::fake() reports its mime type from the file name, so use a real file on disk.
+    $path = tempnam(sys_get_temp_dir(), 'palsu');
+    file_put_contents($path, 'ini bukan pdf');
+    $file = new UploadedFile($path, 'palsu.pdf', 'application/pdf', null, true);
+
+    try {
+        $this->actingAs($project->user)
+            ->post(route('projects.documents.store', $project), ['file' => $file])
+            ->assertSessionHasErrors(['file' => 'Berkas harus berupa PDF.']);
+    } finally {
+        @unlink($path);
+    }
 
     expect(Document::query()->count())->toBe(0);
 });
 
 test('a pdf above the size limit is rejected', function () {
+    Storage::fake('local');
     config(['documents.max_pdf_kb' => 1]);
     $project = Project::factory()->create();
     $file = UploadedFile::fake()->createWithContent('besar.pdf', fakePdf([str_repeat('abcd ', 600)]));
@@ -146,7 +156,7 @@ test('a pdf above the size limit is rejected', function () {
 });
 
 test('the same document cannot be added twice to a project', function () {
-    Queue::fake();
+    Storage::fake('local');
     $project = Project::factory()->create();
 
     $this->actingAs($project->user)->post(route('projects.documents.store', $project), ['text' => instructionText()]);
@@ -158,6 +168,7 @@ test('the same document cannot be added twice to a project', function () {
 });
 
 test('another user gets a 404 before any validation when adding a document', function (array $payload) {
+    Storage::fake('local');
     $project = Project::factory()->create();
 
     $this->actingAs(User::factory()->create())
@@ -211,25 +222,26 @@ test('the owner can read the extracted text of a document', function () {
 });
 
 test('deleting a document removes its record, chunks, and stored file', function () {
-    Queue::fake();
+    Storage::fake('local');
     $project = Project::factory()->create();
 
     $this->actingAs($project->user)->post(route('projects.documents.store', $project), ['text' => instructionText()]);
     $document = Document::query()->firstOrFail();
-    DocumentChunk::factory()->for($document)->create();
     $path = $document->storage_path;
+
+    expect($document->chunks()->count())->toBe(1);
 
     $this->actingAs($project->user)
         ->delete(route('projects.documents.destroy', [$project, $document]))
         ->assertRedirect(route('projects.show', $project));
 
-    expect($document->fresh())->toBeNull()
-        ->and(DocumentChunk::query()->count())->toBe(0);
+    expect($document->fresh())->toBeNull();
+    expect(DocumentChunk::query()->count())->toBe(0);
     Storage::disk('local')->assertMissing($path);
 });
 
 test('deleting a project or a user removes the stored files', function () {
-    Queue::fake();
+    Storage::fake('local');
     $user = User::factory()->create();
     $first = Project::factory()->for($user)->create();
     $second = Project::factory()->for($user)->create();
@@ -250,7 +262,6 @@ test('deleting a project or a user removes the stored files', function () {
 });
 
 test('the project page lists only its own documents and the upload limits', function () {
-    Queue::fake();
     $project = Project::factory()->create();
     Document::factory()->for($project)->create(['title' => 'Milik proyek ini']);
     Document::factory()->create(['title' => 'Milik proyek lain']);

@@ -11,6 +11,7 @@ use App\Models\Document;
 use App\Models\DocumentChunk;
 use App\Models\Project;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -45,13 +46,16 @@ class DocumentController extends Controller
     /**
      * Show the extracted text of a document so the user can check it against the original.
      */
-    public function show(Project $project, Document $document): Response
+    public function show(Request $request, Project $project, Document $document): Response
     {
         Gate::authorize('view', $document);
+
+        $highlight = $request->integer('chunk');
 
         return Inertia::render('documents/show', [
             'project' => ['id' => $project->id, 'title' => $project->title],
             'document' => (new DocumentResource($document->loadCount('chunks')))->resolve(),
+            'highlight_chunk_id' => $highlight > 0 ? $highlight : null,
             'chunks' => $document->chunks()
                 ->orderBy('chunk_index')
                 ->limit(self::CHUNK_DISPLAY_LIMIT)

@@ -40,9 +40,9 @@ test('a project is created for the signed in user and ignores injected fields', 
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('projects.show', $project));
 
-    expect($project->user_id)->toBe($user->id)
-        ->and($project->title)->toBe('Proyek Basis Data')
-        ->and($project->status)->toBe(ProjectStatus::Draft);
+    expect($project->user_id)->toBe($user->id);
+    expect($project->title)->toBe('Proyek Basis Data');
+    expect($project->status)->toBe(ProjectStatus::Draft);
 });
 
 test('invalid project input is rejected with a clear message', function (array $payload, string $field, string $message) {
@@ -97,9 +97,9 @@ test('the owner can update a project but not its status', function () {
 
     $project->refresh();
 
-    expect($project->title)->toBe('Judul baru')
-        ->and($project->description)->toBeNull()
-        ->and($project->status)->toBe(ProjectStatus::Draft);
+    expect($project->title)->toBe('Judul baru');
+    expect($project->description)->toBeNull();
+    expect($project->status)->toBe(ProjectStatus::Draft);
 });
 
 test('another user cannot update a project', function () {

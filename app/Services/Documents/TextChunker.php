@@ -86,7 +86,9 @@ final class TextChunker
      */
     private function fit(string $paragraph): array
     {
-        if (mb_strlen($paragraph) <= $this->maxChars) {
+        $limit = max(1, $this->maxChars);
+
+        if (mb_strlen($paragraph) <= $limit) {
             return [$paragraph];
         }
 
@@ -101,8 +103,8 @@ final class TextChunker
                 continue;
             }
 
-            foreach (mb_str_split($unit, $this->maxChars) as $part) {
-                if ($current !== '' && mb_strlen($current) + 1 + mb_strlen($part) > $this->maxChars) {
+            foreach (mb_str_split($unit, $limit) as $part) {
+                if ($current !== '' && mb_strlen($current) + 1 + mb_strlen($part) > $limit) {
                     $pieces[] = $current;
                     $current = '';
                 }

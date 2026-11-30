@@ -118,17 +118,28 @@ class GeminiClient implements AiClient
             return true;
         }
 
-        return $exception instanceof RequestException
-            && ($exception->response->status() === 429 || $exception->response->serverError());
+        if (! $exception instanceof RequestException) {
+            return false;
+        }
+
+        $response = $exception->response;
+
+        if ($response->status() === 429) {
+            return ! $this->quotaWillNotRecoverSoon($response);
+        }
+
+        return $response->serverError();
     }
 
     private function failureFor(Response $response): AiRequestFailedException
     {
         $status = $response->status();
         $detail = $response->json('error.message');
-        $detail = is_string($detail) ? Str::limit($detail, 300) : null;
+        $detail = is_string($detail) ? Str::limit($detail, 1200) : null;
+        $quotaExhausted = $status === 429 && $this->quotaWillNotRecoverSoon($response);
 
         $message = match (true) {
+            $quotaExhausted => 'Kuota layanan AI habis atau tidak tersedia untuk model ini.',
             $status === 429 => 'Batas kuota atau laju layanan AI tercapai. Coba lagi beberapa saat.',
             $status === 401, $status === 403 => 'API key ditolak oleh layanan AI. Periksa GEMINI_API_KEY di file .env.',
             $status >= 500 => 'Layanan AI sedang bermasalah.',
@@ -141,9 +152,51 @@ class GeminiClient implements AiClient
 
         return new AiRequestFailedException(
             $message,
-            retryable: $status === 429 || $status >= 500,
+            retryable: ($status === 429 && ! $quotaExhausted) || $status >= 500,
             status: $status,
+            quotaExhausted: $quotaExhausted,
         );
+    }
+
+    /**
+     * A 429 that waiting a few seconds will not fix: a per-day quota, or no quota at all for this model.
+     */
+    private function quotaWillNotRecoverSoon(Response $response): bool
+    {
+        $message = $response->json('error.message');
+
+        if (is_string($message) && preg_match('/limit:\s*0\b/', $message) === 1) {
+            return true;
+        }
+
+        $details = $response->json('error.details');
+
+        if (! is_array($details)) {
+            return false;
+        }
+
+        foreach ($details as $detail) {
+            if (! is_array($detail) || ! str_ends_with((string) ($detail['@type'] ?? ''), 'QuotaFailure')) {
+                continue;
+            }
+
+            $violations = $detail['violations'] ?? [];
+
+            foreach (is_array($violations) ? $violations : [] as $violation) {
+                if (! is_array($violation)) {
+                    continue;
+                }
+
+                $quotaId = (string) ($violation['quotaId'] ?? '');
+                $quotaValue = (string) ($violation['quotaValue'] ?? '');
+
+                if (str_contains($quotaId, 'PerDay') || $quotaValue === '0') {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private function toAiResponse(Response $response, int $latencyMs): AiResponse

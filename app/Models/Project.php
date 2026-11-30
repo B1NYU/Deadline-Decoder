@@ -2,7 +2,11 @@
 
 namespace App\Models;
 
+use App\Enums\AnalysisStatus;
+use App\Enums\DataOrigin;
+use App\Enums\DocumentStatus;
 use App\Enums\ProjectStatus;
+use App\Enums\RequirementStatus;
 use Database\Factories\ProjectFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -65,5 +69,64 @@ class Project extends Model
     public function documents(): HasMany
     {
         return $this->hasMany(Document::class);
+    }
+
+    /**
+     * @return HasMany<AnalysisRun, $this>
+     */
+    public function analysisRuns(): HasMany
+    {
+        return $this->hasMany(AnalysisRun::class);
+    }
+
+    /**
+     * @return HasMany<Requirement, $this>
+     */
+    public function requirements(): HasMany
+    {
+        return $this->hasMany(Requirement::class);
+    }
+
+    /**
+     * @return HasMany<Deadline, $this>
+     */
+    public function deadlines(): HasMany
+    {
+        return $this->hasMany(Deadline::class);
+    }
+
+    /**
+     * Whether the user already started working on requirements that a new analysis would replace.
+     */
+    public function hasProgressedRequirements(): bool
+    {
+        return $this->requirements()
+            ->where('origin', '!=', DataOrigin::User->value)
+            ->where('status', '!=', RequirementStatus::NotStarted->value)
+            ->exists();
+    }
+
+    /**
+     * Why a new analysis cannot start right now, or null when it can.
+     */
+    public function analysisBlockedReason(): ?string
+    {
+        $running = $this->analysisRuns()
+            ->whereIn('status', [AnalysisStatus::Pending->value, AnalysisStatus::Running->value])
+            ->exists();
+
+        if ($running) {
+            return 'Analisis untuk proyek ini sedang berjalan.';
+        }
+
+        if (! $this->documents()->where('status', DocumentStatus::Completed->value)->exists()) {
+            return 'Tambahkan dokumen dan tunggu sampai selesai diproses sebelum menganalisis.';
+        }
+
+        if ($this->hasProgressedRequirements()) {
+            return 'Sebagian persyaratan sudah mulai dikerjakan. Analisis ulang akan menghapus kemajuan itu, jadi belum diizinkan.';
+        }
+
+        return null;
     }
 }

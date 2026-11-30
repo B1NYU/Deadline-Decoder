@@ -15,6 +15,6 @@ test('other users receive a not found response', function (string $ability) {
 
     $response = Gate::forUser(User::factory()->create())->inspect($ability, $project);
 
-    expect($response->allowed())->toBeFalse()
-        ->and($response->status())->toBe(404);
+    expect($response->allowed())->toBeFalse();
+    expect($response->status())->toBe(404);
 })->with(['view', 'update', 'delete']);

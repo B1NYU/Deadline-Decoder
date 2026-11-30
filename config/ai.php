@@ -12,7 +12,7 @@ return [
         'connect_timeout' => 5,
         'timeout' => (int) env('GEMINI_TIMEOUT', 60),
         'max_output_tokens' => (int) env('GEMINI_MAX_OUTPUT_TOKENS', 8192),
-        'retry_backoff_ms' => [2000, 8000],
+        'retry_backoff_ms' => [3000],
     ],
 
     'experiment_log' => storage_path('logs/ai-experiments.jsonl'),

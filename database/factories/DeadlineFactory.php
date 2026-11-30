@@ -1,0 +1,32 @@
+<?php
+
+namespace Database\Factories;
+
+use App\Enums\DataOrigin;
+use App\Models\Deadline;
+use App\Models\Project;
+use Illuminate\Database\Eloquent\Factories\Factory;
+
+/**
+ * @extends Factory<Deadline>
+ */
+class DeadlineFactory extends Factory
+{
+    /**
+     * Define the model's default state.
+     *
+     * @return array<string, mixed>
+     */
+    public function definition(): array
+    {
+        return [
+            'project_id' => Project::factory(),
+            'label' => fake()->sentence(3),
+            'date_text' => null,
+            'due_date' => null,
+            'is_ambiguous' => true,
+            'origin' => DataOrigin::Document,
+            'evidence_verified' => false,
+        ];
+    }
+}

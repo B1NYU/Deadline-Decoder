@@ -10,7 +10,7 @@ test('registration screen can be rendered', function () {
 });
 
 test('a new user can register and must verify their email', function () {
-    Notification::fake();
+    Notification::fake([VerifyEmail::class]);
 
     $response = $this->post(route('register'), [
         'name' => 'Mahasiswa Uji',
@@ -24,8 +24,8 @@ test('a new user can register and must verify their email', function () {
     $this->assertAuthenticatedAs($user);
     $response->assertRedirect(route('dashboard'));
 
-    expect($user->email_verified_at)->toBeNull()
-        ->and(Hash::check('kata-sandi-aman-123', $user->password))->toBeTrue();
+    expect($user->email_verified_at)->toBeNull();
+    expect(Hash::check('kata-sandi-aman-123', $user->password))->toBeTrue();
 
     Notification::assertSentTo($user, VerifyEmail::class);
 });

@@ -2,8 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\AnalysisStatus;
 use App\Http\Requests\Projects\ProjectRequest;
+use App\Http\Resources\AnalysisRunResource;
+use App\Http\Resources\DeadlineResource;
 use App\Http\Resources\DocumentResource;
+use App\Http\Resources\RequirementResource;
+use App\Models\AnalysisRun;
 use App\Models\Project;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -67,7 +72,32 @@ class ProjectController extends Controller
                 'minTextChars' => (int) config('documents.min_text_chars'),
                 'maxPdfMb' => intdiv((int) config('documents.max_pdf_kb'), 1024),
             ],
+            'analysis' => fn (): ?array => $this->runData(
+                $project->analysisRuns()->latest()->latest('id')->first()
+            ),
+            'analysisResult' => fn (): ?array => $this->runData(
+                $project->analysisRuns()
+                    ->where('status', AnalysisStatus::Succeeded->value)
+                    ->latest()
+                    ->latest('id')
+                    ->first()
+            ),
+            'analysisBlockedReason' => fn (): ?string => $project->analysisBlockedReason(),
+            'requirements' => fn (): array => RequirementResource::collection(
+                $project->requirements()->orderBy('id')->get()
+            )->resolve(),
+            'deadlines' => fn (): array => DeadlineResource::collection(
+                $project->deadlines()->orderByRaw('due_date is null')->orderBy('due_date')->orderBy('id')->get()
+            )->resolve(),
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function runData(?AnalysisRun $run): ?array
+    {
+        return $run === null ? null : (new AnalysisRunResource($run))->resolve();
     }
 
     /**
