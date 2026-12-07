@@ -4,6 +4,7 @@ use App\Enums\DocumentStatus;
 use App\Models\Document;
 use App\Models\DocumentChunk;
 use App\Models\Project;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -24,6 +25,17 @@ if ($testConnection === 'mysql' && ! (is_string($testDatabase) && str_ends_with(
     exit(1);
 }
 
+$envFile = dirname(__DIR__).'/.env';
+$appDatabase = is_file($envFile) && preg_match('/^DB_DATABASE=(.*)$/m', (string) file_get_contents($envFile), $envMatches) === 1
+    ? trim($envMatches[1], " \t\"'\r")
+    : null;
+
+if ($testConnection === 'mysql' && $appDatabase !== null && $appDatabase === $testDatabase) {
+    fwrite(STDERR, 'Tes dihentikan: DB_DATABASE di .env sama dengan database tes. Tes menghapus isi database, jadi keduanya harus berbeda.'.PHP_EOL);
+
+    exit(1);
+}
+
 /*
 |--------------------------------------------------------------------------
 | Test Case
@@ -38,6 +50,10 @@ if ($testConnection === 'mysql' && ! (is_string($testDatabase) && str_ends_with(
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
+
+pest()->extend(TestCase::class)
+    ->use(DatabaseTruncation::class)
+    ->in('Unit/Services/Retrieval');
 
 /*
 |--------------------------------------------------------------------------
